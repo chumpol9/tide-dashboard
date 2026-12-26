@@ -1,0 +1,13 @@
+#!/bin/bash
+# ตัวเรียก sync.py: เตรียม uv ให้เองในโฟลเดอร์นี้ (uv จะจัดหา Python 3.12+ ให้)
+set -euo pipefail
+cd "$(dirname "$0")"
+if command -v uv >/dev/null 2>&1; then UV=uv; else
+  UV=.uv/bin/uv
+  if [ ! -x "$UV" ]; then
+    echo "เตรียมเครื่องมือครั้งแรก…"
+    python3 -m venv .uv
+    .uv/bin/python -m pip install --quiet --disable-pip-version-check uv
+  fi
+fi
+exec "$UV" run --quiet --script sync.py "$@"

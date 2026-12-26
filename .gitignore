@@ -1,0 +1,9 @@
+# ข้อมูลส่วนตัวและ token ห้ามขึ้น GitHub
+.cache/
+.uv/
+.tools/
+garmin_tokens.json
+docs/data/garmin.json
+__pycache__/
+.DS_Store
+.claude/
