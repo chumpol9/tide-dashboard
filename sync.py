@@ -1,9 +1,10 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.14"
 # dependencies = ["garminconnect==0.3.23", "cryptography>=44", "keyring>=25"]
 # ///
 """ดึงข้อมูลจาก Garmin Connect เข้ารหัส แล้วเขียนลง docs/data/garmin.enc.json
 
+  ./tide setup        ทำทุกขั้นตอนครั้งแรก รันซ้ำได้ ขั้นที่เสร็จแล้วจะข้ามให้
   ./tide login        ล็อกอิน Garmin (ครั้งแรก หรือเมื่อ token หมดอายุ)
   ./tide passphrase   ตั้งรหัสผ่านสำหรับเปิด dashboard
   ./tide sync         ดึงข้อมูลและเข้ารหัส
@@ -118,21 +119,12 @@ def parse_intraday(day: str, stress: dict, heart: dict) -> dict:
 
 
 # ---------- คำสั่ง ----------
-def garmin(interactive: bool = False):
-    from garminconnect import (Garmin, GarminConnectAuthenticationError,
-                               GarminConnectTooManyRequestsError)
-    if interactive:
-        email = input("อีเมล Garmin: ").strip()
-        api = Garmin(email, getpass.getpass("รหัสผ่าน Garmin (ไม่แสดงบนจอ): "),
-                     prompt_mfa=lambda: input("รหัส MFA: ").strip())
-        try:
-            api.login()
-        except GarminConnectAuthenticationError:
-            sys.exit("Garmin ไม่รับอีเมล รหัสผ่าน หรือรหัส MFA นี้")
-        except GarminConnectTooManyRequestsError:
-            sys.exit("Garmin จำกัดการล็อกอินชั่วคราว รอสักชั่วโมงแล้วลองใหม่")
-        api.client.dump(TOKENS)
-        return api
+def secret(prompt: str) -> str:
+    return getpass.getpass(prompt, echo_char="*")
+
+
+def garmin():
+    from garminconnect import Garmin, GarminConnectAuthenticationError
     api = Garmin()
     try:
         api.login(TOKENS)
@@ -141,19 +133,61 @@ def garmin(interactive: bool = False):
     return api
 
 
+def ask_mfa() -> str:
+    print("รหัสผ่านถูกต้อง Garmin ส่งรหัสยืนยันให้ทางอีเมลหรือ SMS")
+    return input("รหัสยืนยัน: ").strip()
+
+
 def cmd_login(_):
-    garmin(interactive=True)
-    print(f"ล็อกอินสำเร็จ เก็บ token ไว้ที่ {TOKENS} ในเครื่องนี้เท่านั้น")
+    from garminconnect import (Garmin, GarminConnectAuthenticationError,
+                               GarminConnectConnectionError,
+                               GarminConnectTooManyRequestsError)
+    for left in (2, 1, 0):  # จำกัดจำนวนครั้ง กันบัญชีถูกล็อก
+        email = input("อีเมล Garmin: ").strip()
+        password = ""
+        while not password:
+            password = secret("รหัสผ่าน Garmin: ")
+        print("กำลังล็อกอิน อาจใช้เวลาถึงหนึ่งนาที…")
+        api = Garmin(email, password, prompt_mfa=ask_mfa)
+        try:
+            api.login()
+        except GarminConnectAuthenticationError:
+            print("Garmin ไม่รับอีเมล รหัสผ่าน หรือรหัสยืนยันนี้")
+            if left:
+                print(f"ลองใหม่ได้อีก {left} ครั้ง (กด Ctrl-C เพื่อเลิก)\n")
+            continue
+        except GarminConnectTooManyRequestsError:
+            sys.exit("Garmin จำกัดการล็อกอินชั่วคราว รอสักชั่วโมงแล้วลองใหม่")
+        except GarminConnectConnectionError as e:
+            sys.exit(f"เชื่อมต่อ Garmin ไม่สำเร็จ (ไม่ได้แปลว่ารหัสผ่านผิด): {e}")
+        api.client.dump(TOKENS)
+        print("ล็อกอินสำเร็จ token เก็บในเครื่องนี้เท่านั้น\n")
+        return
+    sys.exit("ลองล็อกอินที่ https://connect.garmin.com ให้ได้ก่อน แล้วค่อยรันใหม่")
 
 
 def cmd_passphrase(_):
-    first = getpass.getpass(f"รหัสผ่านเปิด dashboard (อย่างน้อย {MIN_PASSPHRASE} ตัว): ")
-    if len(first) < MIN_PASSPHRASE:
-        sys.exit("สั้นเกินไป ไฟล์ที่เข้ารหัสอยู่บนเว็บสาธารณะ คนอื่นลองเดารหัสได้ไม่จำกัดครั้ง")
-    if first != getpass.getpass("พิมพ์อีกครั้ง: "):
-        sys.exit("รหัสสองครั้งไม่ตรงกัน")
+    print("ตั้งรหัสใหม่สำหรับเปิด dashboard ห้ามใช้รหัสเดียวกับ Garmin และจดเก็บไว้")
+    while True:
+        first = secret(f"รหัสเปิด dashboard (อย่างน้อย {MIN_PASSPHRASE} ตัว): ")
+        if len(first) < MIN_PASSPHRASE:
+            print("สั้นเกินไป ไฟล์อยู่บนเว็บสาธารณะ คนอื่นลองเดารหัสได้ไม่จำกัดครั้ง\n")
+        elif first != secret("พิมพ์อีกครั้ง: "):
+            print("รหัสสองครั้งไม่ตรงกัน\n")
+        else:
+            break
     keyring.set_password(SERVICE, "passphrase", first)
-    print("บันทึกใน Keychain แล้ว")
+    print("บันทึกใน Keychain แล้ว\n")
+
+
+def cmd_setup(args):
+    if not (Path(TOKENS).expanduser() / "garmin_tokens.json").exists():
+        cmd_login(args)
+    if not keyring.get_password(SERVICE, "passphrase"):
+        cmd_passphrase(args)
+    args.push = True
+    cmd_sync(args)
+    print("เสร็จแล้ว รอ 1-2 นาทีแล้วเปิดหน้าเว็บ")
 
 
 def collect(api) -> dict:
@@ -203,13 +237,17 @@ def main():
     p = argparse.ArgumentParser(prog="./tide", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(required=True)
+    sub.add_parser("setup").set_defaults(run=cmd_setup)
     sub.add_parser("login").set_defaults(run=cmd_login)
     sub.add_parser("passphrase").set_defaults(run=cmd_passphrase)
     s = sub.add_parser("sync")
     s.add_argument("--push", action="store_true")
     s.set_defaults(run=cmd_sync)
     args = p.parse_args()
-    args.run(args)
+    try:
+        args.run(args)
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nยกเลิกแล้ว")
 
 
 if __name__ == "__main__":

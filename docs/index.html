@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' http://127.0.0.1:4174; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Tide</title>
@@ -29,8 +29,10 @@
       <header>
         <strong class="mark">Tide</strong>
         <span id="synced"></span>
+        <button id="refresh" class="quiet" hidden>อัปเดต</button>
         <button id="forget" class="quiet" hidden>ล็อก</button>
       </header>
+      <p id="notice" role="status"></p>
       <div class="now">
         <p class="figure"><span id="level"></span></p>
         <div><h1>Body Battery</h1><p id="story"></p></div>

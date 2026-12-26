@@ -2,6 +2,7 @@
 # ตัวเรียก sync.py: เตรียม uv ให้เองในโฟลเดอร์นี้ (uv จะจัดหา Python 3.12+ ให้)
 set -euo pipefail
 cd "$(dirname "$0")"
+if [ "${1:-}" = helper ]; then exec /usr/bin/python3 helper.py "${2:-}"; fi
 if command -v uv >/dev/null 2>&1; then UV=uv; else
   UV=.uv/bin/uv
   if [ ! -x "$UV" ]; then

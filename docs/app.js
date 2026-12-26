@@ -1,5 +1,7 @@
 const $ = id => document.getElementById(id);
 const DATA_URL = 'data/garmin.enc.json';
+const HELPER = 'http://127.0.0.1:4174/sync'; // helper.py บน Mac ของเจ้าของ
+let activeKey = null;
 
 /* ---------- ถอดรหัสในเบราว์เซอร์ ---------- */
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -11,6 +13,7 @@ async function deriveKey(pass, box) {
 }
 async function open(key, box) {
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(box.iv) }, key, bytes(box.ciphertext));
+  activeKey = key;
   return JSON.parse(new TextDecoder().decode(plain));
 }
 // เก็บเฉพาะคีย์แบบ non-extractable ไม่เก็บรหัสผ่าน
@@ -54,6 +57,30 @@ async function boot() {
   };
 }
 $('forget').onclick = async () => { await store('readwrite', s => s.clear()).catch(() => {}); location.reload(); };
+
+/* ---------- ปุ่มอัปเดต ---------- */
+$('refresh').onclick = async () => {
+  const button = $('refresh'), say = t => { $('notice').textContent = t; };
+  button.disabled = true; button.textContent = 'กำลังอัปเดต…';
+  say('กำลังดึงข้อมูลจาก Garmin ปกติไม่ถึงหนึ่งนาที');
+  try {
+    let res = null;
+    try { res = await fetch(HELPER, { method: 'POST', headers: { 'X-Tide': '1' } }); } catch { /* ไม่ได้อยู่บน Mac หรือ helper ไม่ทำงาน */ }
+    if (res) {
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      show(await open(activeKey, body), false);
+      say('อัปเดตแล้ว');
+    } else {
+      const before = D.syncedAt;
+      const latest = await fetch(DATA_URL, { cache: 'no-cache' });
+      if (!latest.ok) throw new Error('โหลดข้อมูลจากเว็บไม่สำเร็จ');
+      show(await open(activeKey, await latest.json()), false);
+      say((D.syncedAt === before ? 'ยังไม่มีข้อมูลใหม่บนเว็บ' : 'โหลดข้อมูลล่าสุดบนเว็บแล้ว') + ' ถ้าจะดึงจาก Garmin ให้กดจาก Mac ด้วย Chrome');
+    }
+  } catch (e) { say('อัปเดตไม่สำเร็จ: ' + (e.message || 'ลองรีเฟรชหน้าแล้วเปิดใหม่')); }
+  button.disabled = false; button.textContent = 'อัปเดต';
+};
 
 /* ---------- รูปแบบตัวเลข ---------- */
 const n0 = v => v == null ? '–' : Math.round(v).toLocaleString('en-US');
@@ -266,10 +293,11 @@ function render() {
     days.map((d, i) => [longDay(d.date), n0(d.steps), n0(minutes[i]), hm(d.sleep?.total), d.sleep ? clock(d.sleep.start) : '–', d.sleep ? clock(d.sleep.end) : '–', n0(d.sleep?.score), n0(d.hrv), n0(d.rhr), d.bbHigh == null ? '–' : `${d.bbLow}–${d.bbHigh}`, n0(d.stress)]).reverse());
 }
 function show(data, demo) {
-  D = data; $('app').hidden = false; $('forget').hidden = demo;
+  D = data; $('app').hidden = false; $('forget').hidden = $('refresh').hidden = demo;
   $('synced').textContent = demo ? 'ข้อมูลสมมติ ไม่ใช่ของคนจริง' : 'อัปเดต ' + new Date(D.syncedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   story(D); render();
-  document.querySelectorAll('[data-range]').forEach(b => b.onclick = () => { range = +b.dataset.range; render(); });
-  let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; render(); } });
 }
+document.querySelectorAll('[data-range]').forEach(b => { b.onclick = () => { range = +b.dataset.range; render(); }; });
+let lastWidth = innerWidth;
+addEventListener('resize', () => { if (D && innerWidth !== lastWidth) { lastWidth = innerWidth; render(); } });
 boot().catch(() => document.body.prepend(H('p', 'wrap', 'โหลดข้อมูลไม่สำเร็จ ลองรีเฟรชหน้าอีกครั้ง')));
